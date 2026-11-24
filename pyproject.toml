@@ -1,0 +1,40 @@
+[project]
+name = "solar"
+version = "0.1.0"
+description = "SolarEdge solar and home-battery analysis"
+authors = [
+    { email = "samuelkatz2245@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "marimo>=0.25.2",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "polars>=2.1.0",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.4",
+    "requests>=2.34.2",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.uv]
+# marimo depends on loro; some releases ship no Windows wheel, so resolve for Windows explicitly
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

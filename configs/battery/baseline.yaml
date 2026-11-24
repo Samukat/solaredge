@@ -1,0 +1,29 @@
+# One battery, self-consumption policy. ALL VALUES ARE PLACEHOLDERS from the old
+# battery.py; replace with real specs / quotes when known.
+name: baseline
+data: data/processed/solar.parquet
+tariff: configs/tariff.yaml
+
+# Analysis window (local dates, both inclusive): 12 full months after the
+# Jan-May 2025 inverter outage.
+period:
+  start: "2025-11-13"
+  end: "2026-11-12"
+
+policy:
+  name: self_consumption
+  params: {}
+
+battery:
+  capacity_kwh: 13.5          # usable
+  power_kw: 5.0               # PLACEHOLDER: max charge/discharge power
+  round_trip_efficiency: 0.90 # PLACEHOLDER
+  reserve_fraction: 0.0       # share kept as backup (0 = use it all)
+  initial_soc_fraction: 0.0   # start empty
+
+finance:
+  cost_per_kwh: [500, 700, 900]  # PLACEHOLDER: installed $/usable kWh after rebates
+  fixed_install_cost: 0          # PLACEHOLDER: $ per install on top of the above
+  discount_rate: 0.05            # PLACEHOLDER: per year, for NPV
+  lifetime_years: 10             # PLACEHOLDER: typical warranty length
+  degradation_per_year: 0.0      # PLACEHOLDER: yearly fractional loss of savings

@@ -1,0 +1,29 @@
+# Same as baseline.yaml but for a list of usable sizes (payback frontier).
+# ALL VALUES ARE PLACEHOLDERS from the old battery.py.
+name: size_sweep
+data: data/processed/solar.parquet
+tariff: configs/tariff.yaml
+
+period:
+  start: "2025-11-13"
+  end: "2026-11-12"
+
+policy:
+  name: self_consumption
+  params: {}
+
+# Usable capacities to simulate (kWh); each one replaces battery.capacity_kwh.
+sizes_kwh: [0, 5, 10, 13.5, 20, 24, 30]
+
+battery:
+  power_kw: 5.0               # PLACEHOLDER: same power for every size
+  round_trip_efficiency: 0.90 # PLACEHOLDER
+  reserve_fraction: 0.0
+  initial_soc_fraction: 0.0
+
+finance:
+  cost_per_kwh: [500, 700, 900]  # PLACEHOLDER: installed $/usable kWh after rebates
+  fixed_install_cost: 0          # PLACEHOLDER
+  discount_rate: 0.05            # PLACEHOLDER
+  lifetime_years: 10             # PLACEHOLDER
+  degradation_per_year: 0.0      # PLACEHOLDER

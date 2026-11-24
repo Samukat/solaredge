@@ -1,0 +1,33 @@
+# Electricity tariff. ALL VALUES ARE PLACEHOLDERS copied from the old battery.py
+# ("typical NSW-style", not from a bill). Replace with the real AGL plan.
+# Site: Bronte NSW (Ausgrid network), retailer AGL.
+#
+# Note: AGL on Ausgrid (EA025-style) may have peak only in some months and no
+# shoulder; some AGL plans have a free/cheap midday window and tiered feed-in.
+# All of that fits this schema (months / days on a period, feed_in.tiers).
+
+timezone: Australia/Sydney
+
+# Import rates by TOU period, $/kWh incl. GST. Periods are checked in order;
+# the first match wins. hours = [start, end) local clock; wraps midnight if start > end.
+# Optional per period: months: [1..12], days: [mon, tue, ...]
+periods:
+  - name: peak
+    rate: 0.55          # PLACEHOLDER
+    hours: [15, 21]     # PLACEHOLDER: 3 pm - 9 pm, every day, all months
+  - name: offpeak
+    rate: 0.25          # PLACEHOLDER
+    hours: [22, 7]      # PLACEHOLDER: 10 pm - 7 am
+
+# Rate for every interval no period above covers.
+default_period:
+  name: shoulder
+  rate: 0.33            # PLACEHOLDER
+
+feed_in:
+  rate: 0.05            # PLACEHOLDER: $/kWh exported (beyond any tiers)
+  tiers: []             # e.g. [{up_to_kwh_per_day: 8, rate: 0.08}]
+
+# $/day. PLACEHOLDER (unknown). It is the same with or without a battery, so it
+# cancels out of savings; it only changes the absolute bill.
+daily_supply_charge: 1.00
