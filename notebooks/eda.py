@@ -22,18 +22,16 @@ def _():
 
 @app.cell
 def _(mo):
-    mo.md(
-        """
-        # Battery EDA: what does the household's solar and usage look like?
+    mo.md("""
+    # Battery EDA: what does the household's solar and usage look like?
 
-        Only the questions that matter for a battery: when solar and use happen, how much
-        solar is exported, when grid imports happen (by TOU period) and the overnight
-        baseload, plus data quality.
+    Only the questions that matter for a battery: when solar and use happen, how much
+    solar is exported, when grid imports happen (by TOU period) and the overnight
+    baseload, plus data quality.
 
-        **TOU periods and all prices come from `configs/tariff.yaml` and are PLACEHOLDERS**
-        (not from a bill) — period labels below are only as good as those windows.
-        """
-    )
+    **TOU periods and all prices come from `configs/tariff.yaml` and are PLACEHOLDERS**
+    (not from a bill) — period labels below are only as good as those windows.
+    """)
     return
 
 
@@ -54,7 +52,15 @@ def _(Path, Tariff, date, mo, pl, yaml):
     eda_cfg = site["eda"]
     hours_per_year = 24 * site["days_per_year"]
     data = pl.read_parquet(ROOT / "data/processed/solar.parquet")
-    return analysis_window, data, eda_cfg, hours_per_year, interval, outage, tariff
+    return (
+        analysis_window,
+        data,
+        eda_cfg,
+        hours_per_year,
+        interval,
+        outage,
+        tariff,
+    )
 
 
 @app.cell
@@ -129,7 +135,17 @@ def _(eda_cfg, mo):
 
 
 @app.cell
-def _(base_hours, df, eda, eda_cfg, hours_per_year, interval, mo, plots, window):
+def _(
+    base_hours,
+    df,
+    eda,
+    eda_cfg,
+    hours_per_year,
+    interval,
+    mo,
+    plots,
+    window,
+):
     start_h, end_h = base_hours.value
     night = eda.overnight_baseload(df, start_h, end_h, interval)
     median_kw = night["baseload_kw"].median()

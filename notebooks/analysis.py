@@ -158,6 +158,10 @@ def _(mo):
 
 @app.cell
 def _(cfg, mo):
+    mo.stop(
+        "sensitivity" not in cfg,
+        mo.md("_This run predates the `sensitivity` config section; pick a newer sweep._"),
+    )
     sens = cfg["sensitivity"]
     factors = mo.ui.multiselect(
         options={f"x{f:g}": f for f in sens["feed_in_factors"]},

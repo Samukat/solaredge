@@ -57,7 +57,8 @@ def monthly_energy(df: pl.DataFrame) -> pl.DataFrame:
             pl.col("consumption_kwh").sum().alias("consumption"),
         )
         .with_columns((pl.col("production") - pl.col("exported")).alias("self_consumed"))
-        .rename({"timestamp": "month"})
+        .with_columns(pl.col("timestamp").dt.date().alias("month"))
+        .drop("timestamp")
     )
 
 
@@ -84,7 +85,8 @@ def imports_by_period(df: pl.DataFrame, tariff: Tariff) -> pl.DataFrame:
         df.with_columns(tou_period(df["timestamp"], tariff).alias("period"))
         .group_by_dynamic("timestamp", every="1mo", group_by="period")
         .agg(pl.col("import_kwh").sum())
-        .rename({"timestamp": "month"})
+        .with_columns(pl.col("timestamp").dt.date().alias("month"))
+        .drop("timestamp")
         .sort("month", "period")
     )
 
