@@ -26,12 +26,15 @@ src/solar/               # installable package
   tariffs.py             # cost of import/export series under a tariff config
   battery.py             # simulate(data, battery_cfg, policy) -> SoC, import, export per interval
   policies.py            # POLICIES registry + Context; "self_consumption"
-  finance.py             # annual savings, simple payback, NPV
+  finance.py             # annual savings, simple payback, NPV, sensitivity helpers
+  eda.py                 # battery-relevant summaries for EDA (no I/O, no plotting)
+  runs.py                # read run folders from outputs/ (I/O helper)
+  plots.py               # matplotlib figures shared by notebooks and make_figures
 scripts/
   fetch_data.py          # pull new weeks into data/raw/ (--connect for first login)
   build_dataset.py       # data/raw -> data/processed/solar.parquet
   run_battery.py         # one YAML config -> outputs/<timestamp>_<name>/
-notebooks/               # marimo notebooks (thin)
+notebooks/               # marimo notebooks (thin): eda.py, analysis.py
 outputs/                 # one folder per run (gitignored)
 plots/                   # generated figures (gitignored)
 tests/

@@ -74,3 +74,28 @@ The user does not know the true values yet. Every value below is a placeholder, 
 - Also fixed: stale `_current.csv` overriding finished weeks, API retry caps and `.env` writes, midnight-wrapping TOU periods with month/day filters, policy `Context` (prices, limits, timestamps) so new strategies need no simulator edits, site settings moved to `configs/site.yaml`, data fingerprint in `meta.json`.
 - **Runs:** `outputs/20261124-163109_baseline`, `outputs/20261124-163111_size_sweep`, commit `f979fd7`.
 - **Decision:** proceed to docs (Phase 3), then the battery decision analysis (Phase 4).
+
+## 2026-11-24 — Should we get a battery? (Phase 4, PLACEHOLDER prices)
+**All prices, costs and finance inputs are placeholders** (see "Assumptions" above): trust the shape of the answer, not the dollar values.
+
+- **Run:** `outputs/20261124-164502_size_sweep` (`configs/battery/size_sweep.yaml`, self_consumption policy, 2025-11-13 → 2026-11-12), commit `8b56aee`. Figures: `uv run python scripts/make_figures.py` → `plots/`; details in `notebooks/analysis.py`.
+- **Result (annual saving; simple payback and 10-yr NPV at 5% for $500 / $700 / $900 per usable kWh, $0 fixed cost):**
+
+  | Size | Saving/yr | Payback (yr) | NPV ($) |
+  |---|---|---|---|
+  | 5 kWh | $680 | 3.7 / 5.1 / 6.6 | +2,755 / +1,755 / +755 |
+  | 10 kWh | $981 | 5.1 / 7.1 / 9.2 | +2,572 / +572 / −1,428 |
+  | 13.5 kWh | $1,071 | 6.3 / 8.8 / 11.3 | +1,517 / −1,183 / −3,883 |
+  | 20 kWh | $1,136 | 8.8 / 12.3 / 15.8 | −1,227 / −5,227 / −9,227 |
+  | 24 kWh | $1,156 | 10.4 / 14.5 / 18.7 | −3,077 / −7,877 / −12,677 |
+  | 30 kWh | $1,172 | 12.8 / 17.9 / 23.0 | −5,950 / −11,950 / −17,950 |
+
+  13.5 kWh: import 7,761 → 4,726 kWh/yr, export 4,569 → 1,191, self-sufficiency 32% → 59%.
+- **Best size:** 5 kWh by both NPV and payback in every cost scenario, but that is partly an artefact: cost is modelled as purely $/kWh with no fixed cost, and no size below 5 kWh was swept. Marginal saving per extra kWh falls fast: 5→10 kWh +$60/kWh/yr, 10→13.5 +$26, 13.5→20 +$10, 20→24 +$5, 24→30 +$3. **Break-even net installed price (NPV = 0):** 5 kWh $1,051/kWh, 10 kWh $757, 13.5 kWh $612, 20 kWh $439, 24 kWh $372, 30 kWh $302 (with a $2,000 fixed cost: $651 / $557 / $464 / $339 / $288 / $235).
+- **Sensitivities:**
+  - *Feed-in:* savings rise as feed-in falls (exports are worth less, storing them worth more). Feed-in $0 (vs $0.05): 10 kWh $1,127/yr (+15%), 13.5 kWh $1,240 (+16%) — 13.5 kWh at $700/kWh goes from NPV −$1,183 to +$121; at $500/kWh the NPV-best size shifts to 10 kWh. Feed-in doubled ($0.10): savings −15 to −17%.
+  - *Battery cost:* the dominant driver (see break-even prices). Every $100/kWh change moves 13.5 kWh NPV by $1,350.
+  - *Fixed install cost:* $1,000–2,000 per install lowers NPV equally for every size, so it doesn't change the ranking among the sizes swept, but it pushes 5 kWh to NPV < 0 at $700/kWh+$1,000 fixed. (Real quotes usually cost more per kWh for small batteries, which could favour 10 kWh over 5 kWh — check with quotes.)
+  - *Rebate step-down (REFERENCE ONLY, unverified research):* installing from 1 Jan 2027 instead of now would lose ≈ $440 (10 kWh), $594 (13.5 kWh), $880 (24 kWh) of federal rebate; 10 kWh at $700/kWh NPV +$572 → +$132.
+- **Recommendation (conditional on placeholder prices):** the economic sweet spot is **about 5–10 kWh usable**; above ~13.5 kWh extra capacity saves almost nothing (the house has little spare solar in winter, and summer evenings are already covered). Do not buy 20–30 kWh for bill savings. **The decision depends mainly on the real net installed price** (needs to be below roughly $750/kWh for 10 kWh, $600/kWh for 13.5 kWh to beat a 5% return over 10 years), then on the feed-in tariff (a lower feed-in makes a battery more worthwhile). If buying, installing before 1 Jan 2027 keeps the higher rebate (unverified).
+- **Decision / next steps:** get 2–3 real quotes (net of rebates, with fixed cost) for 5, 10 and 13.5 kWh and the real AGL tariff from a bill, put them in `configs/`, rerun. Then try a TOU-aware policy (e.g. winter off-peak top-up — old code showed +$30–220/yr) and battery degradation.

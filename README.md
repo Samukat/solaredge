@@ -28,13 +28,14 @@ uv run python scripts/fetch_data.py [START] [END]      # fetch new weeks into da
 uv run python scripts/build_dataset.py                 # data/raw -> data/processed/solar.parquet
 uv run python scripts/run_battery.py configs/battery/baseline.yaml --note "why this run"
 uv run python scripts/run_battery.py configs/battery/size_sweep.yaml
+uv run python scripts/make_figures.py                  # EDA + result figures into plots/ (latest size_sweep)
+uv run marimo edit notebooks/eda.py                    # battery-relevant EDA (period/season controls)
+uv run marimo edit notebooks/analysis.py               # sweep results, example days, sensitivities
 uv run pytest
 uv run ruff check .
 ```
 `run_battery.py` refuses to run with uncommitted changes; each run writes `config.yaml`, `meta.json`, `results.json` and `timeseries.parquet` to `outputs/<timestamp>_<name>/`.
 
 All prices and battery specs in `configs/` are placeholders until real values are known — edit the YAML, commit, rerun.
-
-Coming in Phase 4: `scripts/make_figures.py` (figures into `plots/`) and marimo notebooks (`uv run marimo edit notebooks/eda.py`, `notebooks/analysis.py`).
 
 See `CLAUDE.md` for conventions and `LOG.md` for results and decisions.
