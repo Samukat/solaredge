@@ -5,8 +5,9 @@ import numpy as np
 import polars as pl
 import pytest
 
-from solar.battery import BatteryConfig, simulate
-from solar.policies import Action, Policy, make_policy
+from solar.battery import BatteryConfig, policy_context, simulate
+from solar.policies import POLICIES, Action, Policy, make_policy
+from solar.tariffs import Tariff
 
 RTE = 0.9
 
@@ -39,10 +40,14 @@ def test_soc_within_bounds(cap):
 def test_energy_conserved_after_efficiency(cap):
     sim = simulate(synthetic(), battery(cap), make_policy("self_consumption"))
     eta = math.sqrt(RTE)
-    stored = (sim["charge_solar_kwh"].sum() + sim["charge_grid_kwh"].sum()) * eta
-    released = sim["discharge_kwh"].sum() / eta
-    assert stored - released == pytest.approx(sim["soc_kwh"][-1], abs=1e-6)
-    assert sim["discharge_kwh"].sum() <= RTE * stored / eta + 1e-6
+    charged_ac = sim["charge_solar_kwh"].sum() + sim["charge_grid_kwh"].sum()
+    discharged_ac = sim["discharge_kwh"].sum()
+    end_soc = sim["soc_kwh"][-1]
+    # stored energy balance (DC side)
+    assert charged_ac * eta - discharged_ac / eta == pytest.approx(end_soc, abs=1e-6)
+    # AC out + what is left (if it were discharged) = AC in x round-trip efficiency
+    assert discharged_ac + end_soc * eta == pytest.approx(charged_ac * RTE, abs=1e-6)
+    assert discharged_ac > 0
 
 
 def test_grid_balance_per_interval():
@@ -77,3 +82,56 @@ def test_policy_is_pluggable():
     sim = simulate(synthetic(1), battery(10.0), GridCharge())
     assert sim["soc_kwh"][-1] == pytest.approx(10.0)
     assert sim["charge_grid_kwh"].sum() == pytest.approx(10.0 / math.sqrt(RTE))
+
+
+def test_reserve_is_never_used():
+    data = synthetic().with_columns(pl.lit(0.0).alias("export_kwh"))
+    b = battery(10.0, reserve_fraction=0.3, initial_soc_fraction=1.0)
+    sim = simulate(data, b, make_policy("self_consumption"))
+    assert sim["soc_kwh"].min() == pytest.approx(3.0)
+    assert sim["discharge_kwh"].sum() == pytest.approx(7.0 * math.sqrt(RTE))
+
+
+def test_dst_day_keeps_interval_length():
+    """Sydney 2026-04-05 has 25 hours (100 intervals); energy limits stay per 15 min."""
+    start = datetime(2026, 4, 4, 13, tzinfo=UTC)  # local midnight, +11
+    ts = [start + timedelta(minutes=15 * i) for i in range(100)]
+    n = len(ts)
+    data = pl.DataFrame(
+        {"timestamp": ts, "import_kwh": [2.0] * n, "export_kwh": [2.0] * n}
+    ).with_columns(pl.col("timestamp").dt.convert_time_zone("Australia/Sydney"))
+    assert data["timestamp"].dt.date().n_unique() == 1
+    sim = simulate(data, battery(100.0), make_policy("self_consumption"))
+    total = sim["charge_solar_kwh"] + sim["discharge_kwh"]
+    assert total.max() <= 5.0 * 0.25 + 1e-9
+
+
+def test_policy_reads_prices_from_context():
+    """A new policy can use prices and timestamps without changing the simulator."""
+    tariff = Tariff.from_dict(
+        {
+            "timezone": "UTC",
+            "periods": [{"name": "cheap", "rate": 0.1, "hours": [0, 6]}],
+            "default_period": {"name": "dear", "rate": 0.5},
+            "feed_in": {"rate": 0.0},
+            "daily_supply_charge": 0,
+        }
+    )
+
+    class ChargeWhenCheap(Policy):
+        def decide(self, step):
+            cheap = self.context.import_price[step.index] < 0.2
+            assert step.timestamp == self.context.timestamps[step.index]
+            return Action(charge_from_grid=math.inf if cheap else 0.0)
+
+    POLICIES["charge_when_cheap"] = ChargeWhenCheap
+    try:
+        data = synthetic(1)
+        b = battery(100.0)
+        policy = make_policy("charge_when_cheap", context=policy_context(data, b, tariff))
+        sim = simulate(data, b, policy)
+    finally:
+        del POLICIES["charge_when_cheap"]
+    hours = sim["timestamp"].dt.hour()
+    assert sim.filter(hours < 6)["charge_grid_kwh"].min() > 0
+    assert sim.filter(hours >= 6)["charge_grid_kwh"].max() == 0

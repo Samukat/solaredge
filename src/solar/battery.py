@@ -5,6 +5,12 @@ Each interval has a solar *surplus* (what would be exported) and a demand *defic
 policy requests flows and the simulator applies them in this order, sharing one power
 limit: (1) charge from solar surplus, (2) discharge into the deficit, (3) charge from
 the grid. Efficiency is split evenly: sqrt(round_trip) on the way in and on the way out.
+
+An interval can have both a surplus and a deficit (e.g. a cloud passes, or the kettle
+runs while the sun shines). The battery then charges from the surplus *and* discharges
+into the deficit, paying the round-trip loss on that energy. This is intentional: within
+15 minutes those flows really happen at different moments, and it matches the old
+battery.py. Netting them first would overstate what a real battery can do.
 """
 
 import math
@@ -13,7 +19,8 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from solar.policies import Action, Policy, Step
+from solar.policies import Action, Context, Policy, Step
+from solar.tariffs import Tariff, import_price
 
 SECONDS_PER_HOUR = 3600.0
 
@@ -58,6 +65,18 @@ def interval_hours(timestamps: pl.Series) -> float:
     return float(seconds[0]) / SECONDS_PER_HOUR
 
 
+def policy_context(data: pl.DataFrame, battery: BatteryConfig, tariff: Tariff) -> Context:
+    """Prices and limits a policy may use; built once per simulated battery."""
+    n = len(data)
+    return Context(
+        data=data,
+        battery=battery,
+        interval_hours=interval_hours(data["timestamp"]),
+        import_price=import_price(data["timestamp"], tariff).to_numpy(),
+        feed_in_price=np.full(n, tariff.feed_in_rate),
+    )
+
+
 def _clamp(requested: float, *limits: float) -> float:
     return max(0.0, min(requested, *limits))
 
@@ -90,11 +109,13 @@ def simulate(data: pl.DataFrame, battery: BatteryConfig, policy: Policy) -> pl.D
         energy_per_step=battery.power_kw * interval_hours(data["timestamp"]),
         eta=math.sqrt(battery.round_trip_efficiency),
     )
-    policy.prepare(data)
+    timestamps = data["timestamp"].to_list()
     out = np.zeros((len(data), 4))
     soc = battery.capacity_kwh * battery.initial_soc_fraction
     for i in range(len(data)):
-        step = Step(i, soc, battery.capacity_kwh, float(surplus[i]), float(deficit[i]))
+        step = Step(
+            i, timestamps[i], soc, battery.capacity_kwh, float(surplus[i]), float(deficit[i])
+        )
         c, d, g, soc = _apply(policy.decide(step), soc, surplus[i], deficit[i], lim)
         out[i] = (c, d, g, soc)
     c, d, g, soc_series = out.T

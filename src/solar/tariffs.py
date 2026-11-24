@@ -21,6 +21,11 @@ class TouPeriod:
     months: tuple[int, ...] | None = None  # 1-12; None = every month
     days: tuple[int, ...] | None = None  # ISO weekday 1=Mon..7=Sun; None = every day
 
+    def __post_init__(self):
+        start, end = self.hours
+        if not (0 <= start <= 24 and 0 <= end <= 24) or start == end:
+            raise ValueError(f"period {self.name!r}: hours must be distinct values in 0..24")
+
     @classmethod
     def from_dict(cls, d: dict) -> "TouPeriod":
         days = d.get("days")
@@ -49,6 +54,11 @@ class Tariff:
     timezone: str
     feed_in_tiers: tuple[FeedInTier, ...] = field(default=())
 
+    def __post_init__(self):
+        limits = [t.up_to_kwh_per_day for t in self.feed_in_tiers]
+        if limits != sorted(set(limits)):
+            raise ValueError("feed_in tiers must have strictly ascending up_to_kwh_per_day")
+
     @classmethod
     def from_dict(cls, d: dict) -> "Tariff":
         feed_in = d["feed_in"]
@@ -70,18 +80,25 @@ class Tariff:
         return {self.default_period: self.default_rate} | {p.name: p.rate for p in self.periods}
 
 
-def _matches(p: TouPeriod, local: pl.Expr) -> pl.Expr:
-    hour = local.dt.hour()
-    start, end = p.hours
-    if start <= end:
-        cond = (hour >= start) & (hour < end)
-    else:
-        cond = (hour >= start) | (hour < end)
+def _on_calendar(p: TouPeriod, local: pl.Expr) -> pl.Expr:
+    cond = pl.lit(True)
     if p.months:
         cond = cond & local.dt.month().is_in(p.months)
     if p.days:
         cond = cond & local.dt.weekday().is_in(p.days)
     return cond
+
+
+def _matches(p: TouPeriod, local: pl.Expr) -> pl.Expr:
+    """Hours plus month/weekday filters. A period that wraps midnight belongs to the day
+    it starts on, so its after-midnight part is checked against the previous day."""
+    hour = local.dt.hour()
+    start, end = p.hours
+    if start < end:
+        return (hour >= start) & (hour < end) & _on_calendar(p, local)
+    evening = (hour >= start) & _on_calendar(p, local)
+    morning = (hour < end) & _on_calendar(p, local.dt.offset_by("-1d"))
+    return evening | morning
 
 
 def tou_period(timestamps: pl.Series, tariff: Tariff) -> pl.Series:

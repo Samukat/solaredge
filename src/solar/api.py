@@ -9,6 +9,7 @@ token stops working after a refresh). Never print these values.
 import secrets
 import time
 import webbrowser
+from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -24,10 +25,26 @@ TOKEN_URL = f"{API}/oauth2/token"
 REDIRECT_URI = "http://localhost:8080/callback"  # must match the app registration
 SCOPE = "SITE_DATA DEVICE_DATA"
 PREFIX = "SOLAREDGE_"
-PAUSE_SECONDS = 6.5  # free tier allows 10 calls per minute
-TOKEN_MARGIN_SECONDS = 120
-DEFAULT_EXPIRES_IN = 7200
 UNIT = {"WH": "Wh", "W": "W", "VOLT": "V", "AMPERE": "A", "HERTZ": "Hz"}
+
+
+@dataclass(frozen=True)
+class ApiConfig:
+    """HTTP behaviour; values come from the ``api`` section of configs/site.yaml."""
+
+    pause_seconds: float
+    request_timeout_seconds: float
+    token_timeout_seconds: float
+    token_margin_seconds: float
+    default_expires_in_seconds: int
+    max_retries: int
+    retry_wait_seconds: float
+    max_retry_wait_seconds: float
+    rate_limit_wait_seconds: float
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ApiConfig":
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__})
 
 
 class Credentials:
@@ -48,7 +65,10 @@ class Credentials:
         return self.values.get(key, default)
 
     def update(self, **values) -> None:
+        """Store values in memory and .env; None/empty values are skipped, never written."""
         for key, value in values.items():
+            if value is None or str(value).strip() in ("", "None"):
+                continue
             self.values[key] = str(value)
             set_key(self.path, PREFIX + key.upper(), str(value), quote_mode="never")
 
@@ -85,7 +105,7 @@ def _wait_for_redirect() -> dict:
     return result
 
 
-def connect(creds: Credentials) -> None:
+def connect(creds: Credentials, cfg: ApiConfig) -> None:
     """Interactive OAuth: open the consent page, catch the redirect, store tokens."""
     state = secrets.token_urlsafe(16)
     url = (
@@ -118,27 +138,31 @@ def connect(creds: Credentials) -> None:
             "client_secret": creds["client_secret"],
             "redirect_uri": REDIRECT_URI,
         },
-        timeout=30,
+        timeout=cfg.token_timeout_seconds,
     )
     if r.status_code != 200:
         raise SystemExit(f"Token exchange failed: HTTP {r.status_code}")
     creds.save_token(r.json())
     creds.update(site_id=result.get("site_id"))
+    if not creds.get("site_id"):
+        raise SystemExit("No site_id in the redirect and none in .env - set SOLAREDGE_SITE_ID.")
     print("Connected. Tokens saved to .env.")
 
 
 # ---------- authenticated HTTP ----------
 class Client:
-    def __init__(self, creds: Credentials):
+    def __init__(self, creds: Credentials, cfg: ApiConfig):
         self.creds = creds
+        self.cfg = cfg
 
     @property
     def site(self) -> str:
         return self.creds["site_id"]
 
     def _expired(self) -> bool:
-        expires = int(self.creds.get("expires_in", DEFAULT_EXPIRES_IN))
-        return time.time() > int(self.creds["obtained_at"]) + expires - TOKEN_MARGIN_SECONDS
+        expires = int(self.creds.get("expires_in", self.cfg.default_expires_in_seconds))
+        margin = self.cfg.token_margin_seconds
+        return time.time() > int(self.creds["obtained_at"]) + expires - margin
 
     def refresh(self) -> None:
         r = requests.post(
@@ -149,7 +173,7 @@ class Client:
                 "client_id": self.creds["client_id"],
                 "client_secret": self.creds["client_secret"],
             },
-            timeout=30,
+            timeout=self.cfg.token_timeout_seconds,
         )
         if r.status_code != 200:
             raise SystemExit(f"Refresh failed: HTTP {r.status_code}. Run fetch_data.py --connect.")
@@ -160,12 +184,20 @@ class Client:
         return requests.get(
             f"{API}/sites/{self.site}{path}",
             params=params,
-            timeout=90,
+            timeout=self.cfg.request_timeout_seconds,
             headers={"Authorization": f"Bearer {self.creds['access_token']}"},
         )
 
+    def _backoff(self, fails: int, reason: str) -> None:
+        if fails > self.cfg.max_retries:
+            raise SystemExit(f"Giving up after {self.cfg.max_retries} retries ({reason}).")
+        wait = min(self.cfg.retry_wait_seconds * fails, self.cfg.max_retry_wait_seconds)
+        print(f"  {reason}, retry {fails}/{self.cfg.max_retries} in {wait:g}s")
+        time.sleep(wait)
+
     def get(self, path: str, params: dict) -> dict:
-        fails = 0
+        """GET with token refresh (at most once per call on 401) and capped retries."""
+        fails, refreshed = 0, False
         while True:
             if self._expired():
                 self.refresh()
@@ -173,27 +205,28 @@ class Client:
                 r = self._request(path, params)
             except (requests.ConnectionError, requests.Timeout) as ex:
                 fails += 1
-                wait = min(30 * fails, 300)
-                print(f"  network error ({type(ex).__name__}), retry {fails} in {wait}s")
-                time.sleep(wait)
+                self._backoff(fails, f"network error ({type(ex).__name__})")
                 continue
             if r.status_code == 401:
+                if refreshed:
+                    raise SystemExit("Still unauthorised after a token refresh - run --connect.")
                 self.refresh()
+                refreshed = True
                 continue
             if r.status_code == 429:
                 if r.headers.get("x-ratelimit-remaining-minute") == "0":
-                    wait = int(r.headers.get("retry-after", 60))
+                    wait = int(r.headers.get("retry-after", self.cfg.rate_limit_wait_seconds))
                     print(f"  rate limited, waiting {wait}s")
                     time.sleep(wait)
                     continue
                 raise SystemExit("Monthly credit limit reached - finished weeks are cached.")
             if r.status_code >= 500:
-                print(f"  server error {r.status_code}, retrying in 30s")
-                time.sleep(30)
+                fails += 1
+                self._backoff(fails, f"server error {r.status_code}")
                 continue
             if r.status_code != 200:
                 raise SystemExit(f"HTTP {r.status_code} on {path}: {r.text[:300]}")
-            time.sleep(PAUSE_SECONDS)
+            time.sleep(self.cfg.pause_seconds)
             return r.json()
 
 

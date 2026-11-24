@@ -6,8 +6,6 @@ import polars as pl
 
 from solar.tariffs import Tariff, bill, local_dates
 
-DAYS_PER_YEAR = 365.0
-
 
 @dataclass(frozen=True)
 class FinanceConfig:
@@ -28,8 +26,8 @@ class FinanceConfig:
         )
 
 
-def annualise(value: float, days: int) -> float:
-    return value * DAYS_PER_YEAR / days
+def annualise_days(value: float, days: int, days_per_year: float) -> float:
+    return value * days_per_year / days
 
 
 def capex(capacity_kwh: float, cost_per_kwh: float, fixed_install_cost: float) -> float:
@@ -72,28 +70,45 @@ def evaluate(capacity_kwh: float, annual_saving: float, cfg: FinanceConfig) -> l
     return rows
 
 
+def self_sufficiency(import_kwh: float, consumption_kwh: float) -> float | None:
+    """Share of household use not bought from the grid; None if there was no use."""
+    if consumption_kwh <= 0:
+        return None
+    return 1 - import_kwh / consumption_kwh
+
+
 def summarise(
-    data: pl.DataFrame, sim: pl.DataFrame, tariff: Tariff, cfg: FinanceConfig, capacity_kwh: float
+    data: pl.DataFrame,
+    sim: pl.DataFrame,
+    tariff: Tariff,
+    cfg: FinanceConfig,
+    capacity_kwh: float,
+    days_per_year: float,
 ) -> dict:
     """Annualised energy, bills and savings of one simulated battery vs no battery."""
     ts = data["timestamp"]
     days = local_dates(ts, tariff).n_unique()
+
+    def annualise(value: float) -> float:
+        return annualise_days(value, days, days_per_year)
+
     before = bill(ts, data["import_kwh"], data["export_kwh"], tariff)
     after = bill(ts, sim["import_kwh"], sim["export_kwh"], tariff)
-    saving = annualise(before["total"] - after["total"], days)
+    saving = annualise(before["total"] - after["total"])
     consumption = float(data["consumption_kwh"].sum())
     return {
         "capacity_kwh": capacity_kwh,
         "days": days,
-        "consumption_kwh": annualise(consumption, days),
-        "import_kwh_no_battery": annualise(float(data["import_kwh"].sum()), days),
-        "export_kwh_no_battery": annualise(float(data["export_kwh"].sum()), days),
-        "import_kwh": annualise(float(sim["import_kwh"].sum()), days),
-        "export_kwh": annualise(float(sim["export_kwh"].sum()), days),
-        "grid_charge_kwh": annualise(float(sim["charge_grid_kwh"].sum()), days),
-        "self_sufficiency": 1 - float(sim["import_kwh"].sum()) / consumption,
-        "bill_no_battery": {k: annualise(v, days) for k, v in before.items()},
-        "bill_with_battery": {k: annualise(v, days) for k, v in after.items()},
+        "consumption_kwh": annualise(consumption),
+        "import_kwh_no_battery": annualise(float(data["import_kwh"].sum())),
+        "export_kwh_no_battery": annualise(float(data["export_kwh"].sum())),
+        "import_kwh": annualise(float(sim["import_kwh"].sum())),
+        "export_kwh": annualise(float(sim["export_kwh"].sum())),
+        "grid_charge_kwh": annualise(float(sim["charge_grid_kwh"].sum())),
+        "self_sufficiency": self_sufficiency(float(sim["import_kwh"].sum()), consumption),
+        "imputed_intervals": int(data["imputed"].sum()) if "imputed" in data.columns else 0,
+        "bill_no_battery": {k: annualise(v) for k, v in before.items()},
+        "bill_with_battery": {k: annualise(v) for k, v in after.items()},
         "annual_savings": saving,
         "finance": evaluate(capacity_kwh, saving, cfg),
     }

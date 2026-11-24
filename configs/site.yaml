@@ -1,0 +1,27 @@
+# Site-wide settings: clock, data grid, gap imputation and SolarEdge API behaviour.
+# These are facts about the site/data/API, not price or battery assumptions.
+
+timezone: Australia/Sydney
+interval_minutes: 15        # SolarEdge QUARTER_HOUR resolution
+days_per_year: 365          # used to annualise results
+
+# Meter gaps (rows with no import/export) are imputed when building the dataset.
+imputation:
+  max_interpolate_slots: 8  # runs up to this many intervals (2 h) -> linear interpolation
+  profile_window_days: 7    # longer runs -> mean of the same local time slot over +/- N days
+  production_gap_kwh: 0.01  # night-time production null is a true 0; flag it if the
+                            # meter balance says production was above this
+
+fetch:
+  default_start: "2024-01-01"
+
+api:
+  pause_seconds: 6.5              # free tier allows 10 calls per minute
+  request_timeout_seconds: 90
+  token_timeout_seconds: 30
+  token_margin_seconds: 120       # refresh this long before the token expires
+  default_expires_in_seconds: 7200
+  max_retries: 5                  # network errors / 5xx per request, then give up
+  retry_wait_seconds: 30          # grows linearly per retry ...
+  max_retry_wait_seconds: 300     # ... up to this
+  rate_limit_wait_seconds: 60     # when the 429 response has no retry-after header
