@@ -1,0 +1,7 @@
+.env
+.venv/
+__marimo__/
+__pycache__/
+data/processed/
+outputs/
+plots/
