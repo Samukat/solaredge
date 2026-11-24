@@ -6,7 +6,7 @@ default period. Feed-in is a flat rate, optionally with daily tiers (e.g. a high
 for the first N kWh exported each day).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import polars as pl
 
@@ -151,3 +151,9 @@ def bill(
         "supply_charge": supply,
         "total": import_cost - feed_in + supply,
     }
+
+
+def scale_feed_in(tariff: Tariff, factor: float) -> Tariff:
+    """Copy of the tariff with every feed-in rate (flat and tiers) multiplied by factor."""
+    tiers = tuple(FeedInTier(t.up_to_kwh_per_day, t.rate * factor) for t in tariff.feed_in_tiers)
+    return replace(tariff, feed_in_rate=tariff.feed_in_rate * factor, feed_in_tiers=tiers)

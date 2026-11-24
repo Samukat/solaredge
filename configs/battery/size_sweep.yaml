@@ -27,3 +27,17 @@ finance:
   discount_rate: 0.05            # PLACEHOLDER
   lifetime_years: 10             # PLACEHOLDER
   degradation_per_year: 0.0      # PLACEHOLDER
+
+# Sensitivity grid for notebooks/analysis.py and scripts/make_figures.py. These do not
+# change the base results above; they recompute bills/finance from the saved run.
+sensitivity:
+  feed_in_factors: [1.0, 0.5, 0.0, 2.0]    # multiples of the tariff's feed-in rate(s)
+  cost_per_kwh: {start: 300, stop: 1300, step: 100}  # net installed $/usable kWh range
+  fixed_install_costs: [0, 1000, 2000]     # PLACEHOLDER test points ($ per install)
+  # REFERENCE ONLY - unverified research (see LOG.md), not applied to base results.
+  # Federal Cheaper Home Batteries rebate $/usable kWh now vs for installs from
+  # 1 Jan 2027, paid at a fraction per capacity band [up_to_kwh, fraction].
+  rebate_step_down:
+    per_kwh_now: 272
+    per_kwh_after: 228
+    bands: [[14, 1.0], [28, 0.6], [50, 0.15]]

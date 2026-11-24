@@ -25,3 +25,13 @@ api:
   retry_wait_seconds: 30          # grows linearly per retry ...
   max_retry_wait_seconds: 300     # ... up to this
   rate_limit_wait_seconds: 60     # when the 429 response has no retry-after header
+
+# Known real events in the data (not imputed). Used to mark plots / pick periods.
+known_events:
+  inverter_outage: {start: "2025-01-06", end: "2025-05-23"}
+
+# Exploratory-analysis settings (notebooks/eda.py, scripts/make_figures.py).
+eda:
+  baseload_hours: [1, 5]     # local [start, end) hours treated as overnight baseload
+  outlier_iqr_factor: 3.0    # interval use > Q3 + k*IQR of its month counts as an outlier
+  rolling_days: 30           # smoothing window for daily series

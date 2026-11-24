@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from solar.tariffs import Tariff, bill, local_dates
+from solar.tariffs import Tariff, bill, local_dates, scale_feed_in
 
 
 @dataclass(frozen=True)
@@ -112,3 +112,124 @@ def summarise(
         "annual_savings": saving,
         "finance": evaluate(capacity_kwh, saving, cfg),
     }
+
+
+# ---------- sensitivities (recompute from saved runs, no re-simulation) ----------
+
+
+def savings_from_timeseries(ts: pl.DataFrame, tariff: Tariff, days_per_year: float) -> pl.DataFrame:
+    """Annual bill and saving per battery size from a sweep's timeseries.parquet.
+
+    Valid whenever the dispatch does not depend on the tariff being varied (true for
+    self_consumption): the energy flows are reused and only the prices change. The
+    zero-size battery (no battery) is the baseline, so the sweep must include size 0.
+    """
+    sizes = sorted(ts["capacity_kwh"].unique())
+    if 0.0 not in sizes:
+        raise ValueError("timeseries must include capacity_kwh == 0 as the baseline")
+    rows = []
+    for size in sizes:
+        part = ts.filter(pl.col("capacity_kwh") == size)
+        days = local_dates(part["timestamp"], tariff).n_unique()
+        total = bill(part["timestamp"], part["import_kwh"], part["export_kwh"], tariff)["total"]
+        rows.append({"capacity_kwh": size, "bill": annualise_days(total, days, days_per_year)})
+    out = pl.DataFrame(rows)
+    base = out.filter(pl.col("capacity_kwh") == 0.0)["bill"][0]
+    return out.with_columns((base - pl.col("bill")).alias("annual_savings"))
+
+
+def finance_table(
+    savings: pl.DataFrame,
+    cost_per_kwh: list[float],
+    fixed_install_cost: float,
+    cfg: FinanceConfig,
+    extra_cost_by_size: dict[float, float] | None = None,
+) -> pl.DataFrame:
+    """Capex, simple payback and NPV for every (size, cost per kWh) pair.
+
+    ``extra_cost_by_size`` adds a size-specific amount to capex (e.g. rebate lost to a
+    step-down); sizes not in it get nothing extra.
+    """
+    extra = extra_cost_by_size or {}
+    rows = []
+    for size, saving in savings.select("capacity_kwh", "annual_savings").iter_rows():
+        for cost in cost_per_kwh:
+            c = capex(size, cost, fixed_install_cost) + extra.get(size, 0.0)
+            rows.append(
+                {
+                    "capacity_kwh": size,
+                    "annual_savings": saving,
+                    "cost_per_kwh": float(cost),
+                    "capex": c,
+                    "simple_payback_years": simple_payback(c, saving),
+                    "npv": npv(c, saving, cfg),
+                }
+            )
+    return pl.DataFrame(rows, schema_overrides={"simple_payback_years": pl.Float64})
+
+
+def results_table(runs: list[dict]) -> pl.DataFrame:
+    """Flatten results.json runs into one row per (size, cost scenario)."""
+    rows = [
+        {"capacity_kwh": r["capacity_kwh"], "annual_savings": r["annual_savings"], **f}
+        for r in runs
+        for f in r["finance"]
+    ]
+    return pl.DataFrame(rows, schema_overrides={"simple_payback_years": pl.Float64})
+
+
+def best_size(table: pl.DataFrame, by: str) -> pl.DataFrame:
+    """Best non-zero size per cost scenario: highest ``npv`` or shortest payback."""
+    sized = table.filter(pl.col("capacity_kwh") > 0)
+    if by == "npv":
+        ranked = sized.sort("npv", descending=True)
+    elif by == "simple_payback_years":
+        ranked = sized.drop_nulls(by).sort(by)
+    else:
+        raise ValueError("by must be 'npv' or 'simple_payback_years'")
+    return ranked.group_by("cost_per_kwh", maintain_order=True).first().sort("cost_per_kwh")
+
+
+def tiered_rebate(capacity_kwh: float, per_kwh: float, bands: list[tuple[float, float]]) -> float:
+    """Rebate for a battery when ``per_kwh`` is paid at a fraction per capacity band.
+
+    ``bands`` is [(up_to_kwh, fraction), ...] ascending; capacity above the last band
+    gets nothing. E.g. [(14, 1.0), (28, 0.6)] pays the full rate on the first 14 kWh
+    and 60% on the next 14.
+    """
+    rebate, lower = 0.0, 0.0
+    for upper, fraction in bands:
+        rebate += max(min(capacity_kwh, upper) - lower, 0.0) * per_kwh * fraction
+        lower = upper
+    return rebate
+
+
+def rebate_loss_by_size(
+    sizes: list[float], per_kwh_now: float, per_kwh_after: float, bands: list[tuple[float, float]]
+) -> dict[float, float]:
+    """Extra net cost per size if the rebate steps down from per_kwh_now to per_kwh_after."""
+    return {
+        s: tiered_rebate(s, per_kwh_now, bands) - tiered_rebate(s, per_kwh_after, bands)
+        for s in sizes
+    }
+
+
+def feed_in_sensitivity(
+    ts: pl.DataFrame, tariff: Tariff, factors: list[float], days_per_year: float
+) -> pl.DataFrame:
+    """Annual savings per size with the feed-in rate(s) scaled by each factor."""
+    frames = [
+        savings_from_timeseries(ts, scale_feed_in(tariff, f), days_per_year).with_columns(
+            pl.lit(f).alias("feed_in_factor"),
+            pl.lit(f"x{f:g} (${tariff.feed_in_rate * f:.3f}/kWh)").alias("scenario"),
+        )
+        for f in factors
+    ]
+    return pl.concat(frames)
+
+
+def cost_grid(spec: dict) -> list[float]:
+    """Cost-per-kWh values from {start, stop, step} (stop inclusive)."""
+    start, stop, step = float(spec["start"]), float(spec["stop"]), float(spec["step"])
+    n = int(round((stop - start) / step)) + 1
+    return [start + i * step for i in range(n)]
