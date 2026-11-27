@@ -19,18 +19,16 @@ def _():
 
 @app.cell
 def _(mo):
-    mo.md(
-        """
-        # Should we get a battery? Results of the size sweep
+    mo.md("""
+    # Should we get a battery? Results of the size sweep
 
-        Reads the runs written by `scripts/run_battery.py` in `outputs/`. Savings come from
-        the self-consumption policy simulated on the real 15-minute data.
+    Reads the runs written by `scripts/run_battery.py` in `outputs/`. Savings come from
+    the self-consumption policy simulated on the real 15-minute data.
 
-        **All prices, battery costs and finance inputs are PLACEHOLDERS** (see `LOG.md`):
-        trust the *shape* (where savings flatten, which size wins, what the answer is
-        sensitive to), not the dollar values.
-        """
-    )
+    **All prices, battery costs and finance inputs are PLACEHOLDERS** (see `LOG.md`):
+    trust the *shape* (where savings flatten, which size wins, what the answer is
+    sensitive to), not the dollar values.
+    """)
     return
 
 
@@ -145,14 +143,12 @@ def _(mo, plots, site, size_pick, subtitle, summer_day, ts, winter_day):
 
 @app.cell
 def _(mo):
-    mo.md(
-        """
-        ## Sensitivities
+    mo.md("""
+    ## Sensitivities
 
-        Self-consumption dispatch does not depend on prices, so these reuse the saved
-        energy flows and only recompute bills and finance (no re-simulation).
-        """
-    )
+    Self-consumption dispatch does not depend on prices, so these reuse the saved
+    energy flows and only recompute bills and finance (no re-simulation).
+    """)
     return
 
 
