@@ -233,5 +233,70 @@ def _(fin_cfg, finance, fixed, mo, pl, savings, sens):
     return
 
 
+@app.cell
+def _(OUTPUTS, mo, pl, runs):
+    quotes = runs.list_runs(OUTPUTS).filter(pl.col("name") == "voltx_quote")
+    quote_pick = mo.ui.dropdown(
+        options={
+            f"{r['folder']} ({r['commit']})": r["folder"] for r in quotes.iter_rows(named=True)
+        },
+        value=f"{quotes['folder'][0]} ({quotes['commit'][0]})" if quotes.height else None,
+        label="VoltX quote run",
+    )
+    mo.vstack(
+        [
+            mo.md("""
+            ## VoltX quote: 28.8 kWh nominal for $4,465 (self-consumption = lower bound)
+
+            Needs `scripts/sensitivity.py` to have been run on the quote run. Usable
+            capacity, efficiency and the rebate being included are unconfirmed; prices
+            are PLACEHOLDERS.
+            """),
+            quote_pick,
+        ]
+    )
+    return (quote_pick,)
+
+
+@app.cell
+def _(OUTPUTS, finance, mo, pl, quote_pick, runs):
+    mo.stop(quote_pick.value is None, mo.md("No voltx_quote run in outputs/ yet."))
+    q_folder = OUTPUTS / quote_pick.value
+    q_grid = pl.read_parquet(q_folder / "sensitivity.parquet")
+    q_util = pl.read_parquet(q_folder / "utilisation.parquet")
+    q_cfg = runs.load_run(q_folder)["config"]
+    q_base = {
+        "capacity_kwh": max(q_cfg["sizes_kwh"]),
+        "round_trip_efficiency": q_cfg["battery"]["round_trip_efficiency"],
+        "feed_in_factor": 1.0,
+        "import_factor": 1.0,
+        "degradation_per_year": q_cfg["finance"]["degradation_per_year"],
+        "lifetime_years": q_cfg["finance"]["lifetime_years"],
+    }
+    q_oat = finance.one_at_a_time(q_grid, q_base).select(
+        "changed", "value", "annual_savings", "simple_payback_years", "npv"
+    )
+    q_worst = q_grid.sort("npv").head(1)
+    q_main = q_util.filter(
+        (pl.col("capacity_kwh") == q_base["capacity_kwh"])
+        & (pl.col("round_trip_efficiency") == q_base["round_trip_efficiency"])
+    )
+    mo.vstack(
+        [
+            mo.md(
+                "**One change at a time from the base case** (28.8 kWh, 90% RTE, 10 yr, 0% wear)"
+            ),
+            q_oat.with_columns(pl.selectors.numeric().round(2)),
+            mo.md(f"**Worst combination in the grid** ({q_grid.height} scenarios)"),
+            q_worst.with_columns(pl.selectors.numeric().round(2)),
+            mo.md("**Monthly utilisation** (share of days full / empty, cycles per day)"),
+            q_main.drop("capacity_kwh", "round_trip_efficiency").with_columns(
+                pl.selectors.numeric().round(2)
+            ),
+        ]
+    )
+    return
+
+
 if __name__ == "__main__":
     app.run()

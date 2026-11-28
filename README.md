@@ -28,6 +28,8 @@ uv run python scripts/fetch_data.py [START] [END]      # fetch new weeks into da
 uv run python scripts/build_dataset.py                 # data/raw -> data/processed/solar.parquet
 uv run python scripts/run_battery.py configs/battery/baseline.yaml --note "why this run"
 uv run python scripts/run_battery.py configs/battery/size_sweep.yaml
+uv run python scripts/run_battery.py configs/battery/voltx_quote.yaml
+uv run python scripts/sensitivity.py outputs/<voltx_quote run folder>   # sensitivity grid + monthly utilisation
 uv run python scripts/make_figures.py                  # EDA + result figures into plots/ (latest size_sweep)
 uv run marimo edit notebooks/eda.py                    # battery-relevant EDA (period/season controls)
 uv run marimo edit notebooks/analysis.py               # sweep results, example days, sensitivities

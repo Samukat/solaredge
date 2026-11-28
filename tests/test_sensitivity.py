@@ -163,3 +163,17 @@ def test_battery_utilisation_shares_and_cycles():
     assert u["cycles_per_day"].to_list() == pytest.approx(
         (u["discharge_kwh_per_day"] / 10.0).to_list()
     )
+
+
+def test_one_at_a_time_picks_single_changes():
+    grid = pl.DataFrame(
+        {
+            "a": [1.0, 2.0, 1.0, 2.0],
+            "b": [10.0, 10.0, 20.0, 20.0],
+            "npv": [0.0, 1.0, 2.0, 3.0],
+        }
+    )
+    out = finance.one_at_a_time(grid, {"a": 1.0, "b": 10.0})
+    assert out["changed"].to_list() == ["base", "a", "b"]
+    assert out["npv"].to_list() == [0.0, 1.0, 2.0]
+    assert out["value"].to_list() == [None, 2.0, 20.0]

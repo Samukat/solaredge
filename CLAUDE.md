@@ -18,6 +18,7 @@ configs/
   tariff.yaml            # TOU import periods, feed-in (flat + tiers), daily supply charge
   battery/baseline.yaml  # one battery size, self_consumption policy
   battery/size_sweep.yaml# list of sizes + cost scenarios (payback frontier)
+  battery/voltx_quote.yaml # VoltX 28.8 kWh quote ($4,465 fixed) + sensitivity grid
 data/raw/                # original week CSVs from the API, never modified
 data/processed/          # solar.parquet (regenerable, gitignored)
 src/solar/               # installable package
@@ -34,6 +35,7 @@ scripts/
   fetch_data.py          # pull new weeks into data/raw/ (--connect for first login)
   build_dataset.py       # data/raw -> data/processed/solar.parquet
   run_battery.py         # one YAML config -> outputs/<timestamp>_<name>/
+  sensitivity.py         # sensitivity grid + utilisation for a finished run
 notebooks/               # marimo notebooks (thin): eda.py, analysis.py
 outputs/                 # one folder per run (gitignored)
 plots/                   # generated figures (gitignored)

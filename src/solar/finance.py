@@ -288,3 +288,26 @@ def price_sensitivity(
         for m in import_factors
     ]
     return pl.concat(frames)
+
+
+def one_at_a_time(grid: pl.DataFrame, base: dict) -> pl.DataFrame:
+    """Rows of a scenario grid that differ from ``base`` in at most one column.
+
+    ``base`` maps scenario columns to their base values. Returns the base row plus every
+    single-change row, labelled by ``changed`` (column name, or "base") and ``value``.
+    """
+    is_base = {k: pl.col(k) == v for k, v in base.items()}
+    frames = [
+        grid.filter(pl.all_horizontal(is_base.values())).with_columns(
+            pl.lit("base").alias("changed"), pl.lit(None, pl.Float64).alias("value")
+        )
+    ]
+    for col in base:
+        others = [e for k, e in is_base.items() if k != col]
+        part = grid.filter(pl.all_horizontal(others) & ~is_base[col])
+        frames.append(
+            part.with_columns(
+                pl.lit(col).alias("changed"), pl.col(col).cast(pl.Float64).alias("value")
+            )
+        )
+    return pl.concat(frames)
