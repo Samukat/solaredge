@@ -1,10 +1,10 @@
 """Annual savings, simple payback and NPV of a battery."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import polars as pl
 
-from solar.tariffs import Tariff, bill, local_dates, scale_feed_in
+from solar.tariffs import Tariff, bill, local_dates, scale_feed_in, scale_import
 
 
 @dataclass(frozen=True)
@@ -233,3 +233,58 @@ def cost_grid(spec: dict) -> list[float]:
     start, stop, step = float(spec["start"]), float(spec["stop"]), float(spec["step"])
     n = int(round((stop - start) / step)) + 1
     return [start + i * step for i in range(n)]
+
+
+def scenario_finance(
+    savings: pl.DataFrame,
+    capex: float,
+    cfg: FinanceConfig,
+    degradations: list[float],
+    lifetimes: list[int],
+) -> pl.DataFrame:
+    """Payback and NPV of one fixed-price offer for every savings row x (degradation, life).
+
+    ``savings`` has an ``annual_savings`` column plus any scenario columns, which are
+    kept. Capex is the same for every row (a quote's total price), so a zero-size row
+    still gets the full capex and a negative NPV; filter it out first if unwanted.
+    """
+    rows = []
+    for row in savings.iter_rows(named=True):
+        for d in degradations:
+            for life in lifetimes:
+                c = replace(cfg, degradation_per_year=float(d), lifetime_years=int(life))
+                rows.append(
+                    {
+                        **row,
+                        "degradation_per_year": float(d),
+                        "lifetime_years": int(life),
+                        "capex": capex,
+                        "simple_payback_years": simple_payback(capex, row["annual_savings"]),
+                        "npv": npv(capex, row["annual_savings"], c),
+                    }
+                )
+    return pl.DataFrame(rows, schema_overrides={"simple_payback_years": pl.Float64})
+
+
+def price_sensitivity(
+    ts: pl.DataFrame,
+    tariff: Tariff,
+    feed_in_factors: list[float],
+    import_factors: list[float],
+    days_per_year: float,
+) -> pl.DataFrame:
+    """Annual savings per size for every (feed-in factor, import-price factor) pair.
+
+    Reuses the simulated flows, so it is only valid for price-blind policies such as
+    self_consumption. The timeseries must include capacity_kwh == 0 as the baseline.
+    """
+    frames = [
+        savings_from_timeseries(
+            ts, scale_import(scale_feed_in(tariff, f), m), days_per_year
+        ).with_columns(
+            pl.lit(float(f)).alias("feed_in_factor"), pl.lit(float(m)).alias("import_factor")
+        )
+        for f in feed_in_factors
+        for m in import_factors
+    ]
+    return pl.concat(frames)

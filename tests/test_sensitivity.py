@@ -10,7 +10,7 @@ from test_battery import synthetic
 from solar import eda, finance
 from solar.battery import BatteryConfig, simulate
 from solar.policies import make_policy
-from solar.tariffs import Tariff, bill, local_dates, scale_feed_in
+from solar.tariffs import Tariff, bill, import_price, local_dates, scale_feed_in, scale_import
 
 ROOT = Path(__file__).resolve().parents[1]
 DAYS_PER_YEAR = 365.0
@@ -109,3 +109,57 @@ def test_solar_split_shares():
     split = eda.solar_split(df)
     assert split["self_consumed_share"] == pytest.approx(0.75)
     assert split["self_sufficiency"] == pytest.approx(3 / 5)
+
+
+def test_scale_import_scales_every_rate(tariff):
+    scaled = scale_import(tariff, 1.2)
+    for name, rate in tariff.rates.items():
+        assert scaled.rates[name] == pytest.approx(rate * 1.2)
+    ts = synthetic(n_days=1)["timestamp"]
+    assert (import_price(ts, scaled) / import_price(ts, tariff)).to_list() == pytest.approx(
+        [1.2] * len(ts)
+    )
+    assert scaled.feed_in_rate == tariff.feed_in_rate
+
+
+def test_price_sensitivity_identity_matches_plain_savings(tariff):
+    _, ts = sweep_timeseries()
+    grid = finance.price_sensitivity(ts, tariff, [0.0, 1.0], [0.8, 1.0], DAYS_PER_YEAR)
+    plain = finance.savings_from_timeseries(ts, tariff, DAYS_PER_YEAR)
+    same = grid.filter((pl.col("feed_in_factor") == 1.0) & (pl.col("import_factor") == 1.0))
+    assert same.sort("capacity_kwh")["annual_savings"].to_list() == pytest.approx(
+        plain.sort("capacity_kwh")["annual_savings"].to_list()
+    )
+    assert grid.filter(pl.col("capacity_kwh") == 0)["annual_savings"].abs().max() < 1e-9
+    big = grid.filter(pl.col("capacity_kwh") == 13.5)
+    cheap = big.filter((pl.col("feed_in_factor") == 1.0) & (pl.col("import_factor") == 0.8))
+    assert (
+        cheap["annual_savings"][0]
+        < same.filter(pl.col("capacity_kwh") == 13.5)["annual_savings"][0]
+    )
+
+
+def test_scenario_finance_fixed_capex():
+    cfg = finance.FinanceConfig((0.0,), 4465.0, 0.05, 10, 0.0)
+    savings = pl.DataFrame({"capacity_kwh": [28.8], "annual_savings": [1000.0]})
+    grid = finance.scenario_finance(savings, 4465.0, cfg, [0.0, 0.03], [10, 15])
+    assert grid.height == 4
+    base = grid.filter((pl.col("degradation_per_year") == 0) & (pl.col("lifetime_years") == 10))
+    assert base["npv"][0] == pytest.approx(finance.npv(4465.0, 1000.0, cfg))
+    assert base["simple_payback_years"][0] == pytest.approx(4.465)
+    worse = grid.filter((pl.col("degradation_per_year") == 0.03) & (pl.col("lifetime_years") == 10))
+    assert worse["npv"][0] < base["npv"][0]
+
+
+def test_battery_utilisation_shares_and_cycles():
+    data = synthetic(n_days=7)
+    sim = simulate(data, BatteryConfig(10.0, 5.0, 0.9), make_policy("self_consumption"))
+    u = eda.battery_utilisation(sim, 10.0, 0.98, 0.02)
+    assert u["days"].sum() == 7
+    for col in ("share_days_full", "share_days_empty", "mean_peak_soc_fraction"):
+        assert u[col].is_between(0, 1).all()
+    total_discharge = (u["discharge_kwh_per_day"] * u["days"]).sum()
+    assert total_discharge == pytest.approx(sim["discharge_kwh"].sum())
+    assert u["cycles_per_day"].to_list() == pytest.approx(
+        (u["discharge_kwh_per_day"] / 10.0).to_list()
+    )

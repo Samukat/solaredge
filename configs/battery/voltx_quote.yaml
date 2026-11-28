@@ -1,0 +1,47 @@
+# VoltX quote (screenshot shared 2026-11-28): Neovolt AC-coupled 5 kW inverter SPB5k x1
+# + Neovolt BW-BAT-9.6P 9.6 kWh x3 (28.8 kWh NOMINAL), extra subboard and 32 A backup
+# protection (two circuits). Final price $4,465 incl. GST after discounts.
+#
+# Self-consumption only = the LOWER BOUND of what this battery could earn.
+# Tariff values are still PLACEHOLDERS (configs/tariff.yaml).
+name: voltx_quote
+data: data/processed/solar.parquet
+tariff: configs/tariff.yaml
+
+period:
+  start: "2025-11-13"
+  end: "2026-11-12"
+
+policy:
+  name: self_consumption
+  params: {}
+
+# Usable capacity is NOT known yet (nominal is 28.8 kWh). 28.8 is the main case;
+# 26 and 27.4 are plausible usable figures, at the same price. 0 = no-battery baseline
+# (needed by scripts/sensitivity.py).
+sizes_kwh: [0, 26, 27.4, 28.8]
+
+battery:
+  power_kw: 5.0               # quote: 5 kW inverter (continuous rating not confirmed)
+  round_trip_efficiency: 0.90 # PLACEHOLDER: not on the quote; AC-coupled may be lower
+  reserve_fraction: 0.0       # PLACEHOLDER: backup reserve setting not decided
+  initial_soc_fraction: 0.0
+
+finance:
+  cost_per_kwh: [0]           # the whole price is the fixed cost below
+  fixed_install_cost: 4465    # ASSUMPTION: quote's final price; rebate presumed already
+                              # deducted (batteries show no line price) - confirm
+  discount_rate: 0.05         # PLACEHOLDER
+  lifetime_years: 10          # PLACEHOLDER
+  degradation_per_year: 0.0   # PLACEHOLDER
+
+# Grid for scripts/sensitivity.py (re-simulates efficiency; reprices saved flows).
+sensitivity:
+  round_trip_efficiencies: [0.85, 0.90]
+  feed_in_factors: [0.0, 1.0, 2.0]       # multiples of the tariff's feed-in rate(s)
+  import_factors: [0.8, 1.0, 1.2]        # multiples of every import rate
+  degradation_per_year: [0.0, 0.02, 0.03]
+  lifetime_years: [10, 15]
+  utilisation:
+    full_fraction: 0.98     # a day counts as "full" if peak SoC reaches this share
+    empty_fraction: 0.02    # ... and "empty" if lowest SoC falls to this share

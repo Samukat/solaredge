@@ -157,3 +157,9 @@ def scale_feed_in(tariff: Tariff, factor: float) -> Tariff:
     """Copy of the tariff with every feed-in rate (flat and tiers) multiplied by factor."""
     tiers = tuple(FeedInTier(t.up_to_kwh_per_day, t.rate * factor) for t in tariff.feed_in_tiers)
     return replace(tariff, feed_in_rate=tariff.feed_in_rate * factor, feed_in_tiers=tiers)
+
+
+def scale_import(tariff: Tariff, factor: float) -> Tariff:
+    """Copy of the tariff with every import rate (periods and default) multiplied by factor."""
+    periods = tuple(replace(p, rate=p.rate * factor) for p in tariff.periods)
+    return replace(tariff, periods=periods, default_rate=tariff.default_rate * factor)

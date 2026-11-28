@@ -165,3 +165,35 @@ def pick_example_days(df: pl.DataFrame) -> dict[str, date]:
         "summer": typical.sort("export_kwh", descending=True)["date"][0],
         "winter": winter.with_columns(gap.alias("gap")).sort("gap")["date"][0],
     }
+
+
+def battery_utilisation(
+    ts: pl.DataFrame, capacity_kwh: float, full_fraction: float, empty_fraction: float
+) -> pl.DataFrame:
+    """Per calendar month for one simulated battery: how hard it works.
+
+    ``ts`` is one size's simulated timeseries (timestamp, soc_kwh, discharge_kwh). A day
+    counts as "full" if its highest state of charge reaches full_fraction of capacity,
+    and "empty" if its lowest falls to empty_fraction. Cycles = discharge / capacity.
+    """
+    daily = (
+        with_calendar(ts)
+        .group_by("date", "month", "season")
+        .agg(
+            pl.col("soc_kwh").max().alias("soc_max"),
+            pl.col("soc_kwh").min().alias("soc_min"),
+            pl.col("discharge_kwh").sum().alias("discharge_kwh"),
+        )
+    )
+    return (
+        daily.group_by("month", "season")
+        .agg(
+            pl.len().alias("days"),
+            (pl.col("soc_max") >= full_fraction * capacity_kwh).mean().alias("share_days_full"),
+            (pl.col("soc_min") <= empty_fraction * capacity_kwh).mean().alias("share_days_empty"),
+            pl.col("discharge_kwh").mean().alias("discharge_kwh_per_day"),
+            (pl.col("soc_max").mean() / capacity_kwh).alias("mean_peak_soc_fraction"),
+        )
+        .with_columns((pl.col("discharge_kwh_per_day") / capacity_kwh).alias("cycles_per_day"))
+        .sort("month")
+    )
